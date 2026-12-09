@@ -2,7 +2,9 @@
 ; Compile with: ISCC.exe installer.iss
 
 #define MyAppName "RBI & Banking Descriptive Coach"
-#define MyAppVersion "0.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.1.0"
+#endif
 #define MyAppPublisher "Rishi8860"
 #define MyAppURL "https://github.com/Rishi8860/BankingDescriptive"
 #define MyAppExeName "BankingDescriptiveCoach.exe"

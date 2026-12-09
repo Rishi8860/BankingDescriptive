@@ -75,6 +75,20 @@ Both agentic workflows live in `rbi_descriptive_coach/agents/workflows.py`:
 1. **Question generation graph** — builds an exam-aware prompt, invokes Gemini, parses and validates the structured output, retries with a correction prompt on malformed responses.
 2. **Evaluation graph** — selects the correct rubric for the exam/paper/question type, evaluates with exact-span extraction requirements, normalizes and scales scores to the question's marks, then aligns improvement spans back to character offsets in the original answer (exact, case-insensitive, and whitespace-flexible matching with graceful fallback).
 
+## Download
+
+Prebuilt Windows installers are published as [GitHub Releases](https://github.com/Rishi8860/BankingDescriptive/releases). Download the latest `BankingDescriptiveCoach-Setup-x.y.z.exe`, run the wizard, and start practicing — no Python required.
+
+## CI/CD
+
+Every push to `main` triggers the GitHub Actions pipeline (`.github/workflows/release.yml`):
+
+1. **Test** — installs dependencies and runs the pytest suite; the release is skipped if tests fail.
+2. **Build** — PyInstaller bundles the app, Inno Setup compiles the installer.
+3. **Release** — the patch version is auto-incremented from the latest `v*` git tag, a new tag is created, and the installer is attached to a new GitHub Release marked as latest.
+
+To release a minor/major bump instead of a patch, push a tag manually first (e.g. `git tag v0.2.0 && git push --tags`) — the pipeline increments from the highest existing tag.
+
 ## Setup
 
 Requires **Python 3.11+**.
@@ -197,4 +211,4 @@ The installer is **not code-signed**, so Windows SmartScreen (and Smart App Cont
 
 ## License
 
-MIT
+Free for personal, educational, and other **non-commercial** use. **Commercial use requires prior written permission** — see [LICENSE](LICENSE) for details and contact information.
