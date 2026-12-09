@@ -4,10 +4,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
-*.spec
-*.db
-*.db-wal
-*.db-shm
+installer_output/
 
 .env
 .env.*

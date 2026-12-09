@@ -154,6 +154,25 @@ rbi_descriptive_coach/
 tests/                     pytest suite
 ```
 
+## Building the Windows installer
+
+End users do not need Python. To produce the installer yourself:
+
+```bat
+build_installer.bat
+```
+
+This runs two steps:
+
+1. **PyInstaller** (`banking_descriptive_coach.spec`) bundles the app into `dist/BankingDescriptiveCoach/` — a self-contained folder with the Python runtime, Qt, and all dependencies.
+2. **Inno Setup** (`installer.iss`, install with `winget install JRSoftware.InnoSetup`) compiles that folder into `installer_output/BankingDescriptiveCoach-Setup-<version>.exe` — a wizard-style installer with Start Menu entry, optional desktop shortcut, and an uninstaller. It supports per-user installs without admin rights.
+
+Distribute the single `BankingDescriptiveCoach-Setup-x.y.z.exe` (for example as a GitHub Release asset). Users download it, run the wizard, and start practicing — first launch asks only for their Gemini API key.
+
+### SmartScreen / unsigned-binary warning
+
+The installer is **not code-signed**, so Windows SmartScreen (and Smart App Control on some Windows 11 machines) may warn or block it. Users can click **More info → Run anyway**. To remove the warning entirely, sign both `BankingDescriptiveCoach.exe` and the installer with a code-signing certificate — free for open-source projects via [SignPath](https://signpath.org/), or a standard OV/EV certificate. Then add the `SignTool` directive to `installer.iss`.
+
 ## Privacy and security
 
 - **Answers stay local.** Progress history lives in a SQLite database in your user data directory. There is no telemetry.
@@ -169,7 +188,8 @@ tests/                     pytest suite
 
 ## Roadmap
 
-- [ ] PyInstaller packaging for Windows / macOS / Linux
+- [x] PyInstaller + Inno Setup packaging for Windows
+- [ ] PyInstaller packaging for macOS / Linux
 - [ ] Current-affairs grounded question generation
 - [ ] Export progress reports (CSV / PDF)
 - [ ] Official previous-year question bank
