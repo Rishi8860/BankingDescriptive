@@ -127,9 +127,9 @@ class DashboardPage(QWidget):
             self.daily_rows[(exam, paper)] = row
         apply_card_shadow(self.daily_card)
 
-        self.custom_button = QPushButton("✍  Custom practice")
-        self.progress_button = QPushButton("📈  View progress")
-        self.settings_button = QPushButton("⚙  Settings")
+        self.custom_button = QPushButton("Custom practice")
+        self.progress_button = QPushButton("View progress")
+        self.settings_button = QPushButton("Settings")
         self.settings_button.setObjectName("secondaryAction")
         self.custom_button.setObjectName("secondaryAction")
         self.progress_button.setObjectName("secondaryAction")

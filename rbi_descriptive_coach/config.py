@@ -215,3 +215,10 @@ def app_data_dir() -> Path:
 
 def database_path() -> Path:
     return app_data_dir() / "practice.db"
+
+
+def ca_pdfs_dir() -> Path:
+    """Directory where uploaded current-affairs PDFs are archived for future reference."""
+    path = app_data_dir() / "ca_pdfs"
+    path.mkdir(parents=True, exist_ok=True)
+    return path

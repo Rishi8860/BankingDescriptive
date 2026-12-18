@@ -4,7 +4,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -42,6 +43,8 @@ class CurrentAffairsPage(QWidget):
         self.attempt_id: int | None = None
         self.current_score = 0
         self._answer_buttons: list[QRadioButton] = []
+        self._source_pdf_path: str | None = None
+        self._source_pdf_page: int | None = None
 
         self.title = QLabel("Current Affairs MCQ Test")
         self.title.setObjectName("pageTitle")
@@ -107,7 +110,11 @@ class CurrentAffairsPage(QWidget):
         self.documents_table.setMaximumHeight(155)
         self.documents_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.documents_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.documents_table.doubleClicked.connect(self.open_selected_document_pdf)
         bank_layout.addWidget(self.documents_table)
+        hint = QLabel("Double-click a row to open the archived source PDF. Every MCQ keeps its source file, page, and excerpt for verification.")
+        hint.setObjectName("muted")
+        bank_layout.addWidget(hint)
 
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Practice from"))
@@ -169,6 +176,11 @@ class CurrentAffairsPage(QWidget):
         self.next_button.clicked.connect(self.next_question)
         self.next_button.setEnabled(False)
         action_row.addWidget(self.next_button)
+        self.open_pdf_button = QPushButton("Open source PDF")
+        self.open_pdf_button.setObjectName("secondaryAction")
+        self.open_pdf_button.clicked.connect(self.open_source_pdf)
+        self.open_pdf_button.setEnabled(False)
+        action_row.addWidget(self.open_pdf_button)
         action_row.addStretch(1)
         self.live_score_label = QLabel("")
         self.live_score_label.setObjectName("timerLabel")
@@ -360,6 +372,7 @@ class CurrentAffairsPage(QWidget):
         self.feedback_box.clear()
         self.answer_button.setEnabled(True)
         self.next_button.setEnabled(False)
+        self.open_pdf_button.setEnabled(False)
 
     def submit_answer(self) -> None:
         question = self._current_question()
@@ -385,11 +398,17 @@ class CurrentAffairsPage(QWidget):
         verdict = "Correct" if is_correct else "Incorrect"
         color = "#166534" if is_correct else "#991b1b"
         page = f"Page {question['source_page']}" if question.get("source_page") else "Page not recorded"
+        document = self.repo.get_ca_document(int(question["document_id"])) if question.get("document_id") else None
+        file_name = (document or {}).get("file_name") or "source PDF"
+        stored_path = (document or {}).get("stored_file_path")
+        self._source_pdf_path = stored_path if stored_path else None
+        self._source_pdf_page = int(question["source_page"]) if question.get("source_page") else None
+        self.open_pdf_button.setEnabled(bool(self._source_pdf_path))
         self.feedback_box.setHtml(
             f"<div style='padding:10px;line-height:150%'>"
             f"<p><b style='color:{color}'>{verdict}.</b> Correct answer: <b>{correct}. {correct_option_text}</b></p>"
             f"<p><b>Explanation:</b> {question.get('explanation') or 'Verify using the source excerpt below.'}</p>"
-            f"<p><b>Source ({page}):</b> <i>{question['source_excerpt']}</i></p>"
+            f"<p><b>Source:</b> {file_name}, {page}<br><i>{question['source_excerpt']}</i></p>"
             f"</div>"
         )
         self.live_score_label.setText(f"Score: {self.current_score}/{len(self.quiz_questions)}")
@@ -424,3 +443,24 @@ class CurrentAffairsPage(QWidget):
             )
         self.attempt_id = None
         self.refresh()
+
+    def open_source_pdf(self) -> None:
+        """Open the archived PDF for the current question, best-effort at its source page."""
+        if not self._source_pdf_path:
+            return
+        url = QUrl.fromLocalFile(self._source_pdf_path)
+        if self._source_pdf_page:
+            url = QUrl(url.toString() + f"#page={self._source_pdf_page}")
+        QDesktopServices.openUrl(url)
+
+    def open_selected_document_pdf(self) -> None:
+        """Open the archived PDF for the double-clicked document row."""
+        row = self.documents_table.currentRow()
+        documents = self.repo.list_ca_documents()
+        if not (0 <= row < len(documents)):
+            return
+        path = documents[row].get("stored_file_path")
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        else:
+            QMessageBox.information(self, "PDF not archived", "This document was imported before PDF archiving was added.")

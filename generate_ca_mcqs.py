@@ -53,6 +53,14 @@ def main() -> int:
         )
         done_chunks = set()
 
+    try:
+        from rbi_descriptive_coach.services.current_affairs import archive_pdf
+
+        if not (existing and existing.get("stored_file_path")):
+            repo.set_ca_document_file_path(document_id, archive_pdf(pdf_path, extraction.file_hash))
+    except Exception:
+        pass
+
     service = GeminiCoachService(key, model)
     failed: list[str] = []
     inserted_total = 0

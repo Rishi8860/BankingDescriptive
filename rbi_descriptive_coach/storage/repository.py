@@ -151,6 +151,7 @@ class Repository:
             )
             self._ensure_column(conn, "questions", "exam", "TEXT NOT NULL DEFAULT 'RBI Grade B'")
             self._ensure_column(conn, "mcq_questions", "chunk_index", "INTEGER")
+            self._ensure_column(conn, "ca_documents", "stored_file_path", "TEXT")
 
     @staticmethod
     def _ensure_column(conn: sqlite3.Connection, table: str, column: str, declaration: str) -> None:
@@ -523,6 +524,16 @@ class Repository:
                 )
                 inserted += int(result.rowcount or 0)
         return inserted
+
+
+    def set_ca_document_file_path(self, document_id: int, stored_file_path: str) -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE ca_documents SET stored_file_path=? WHERE id=?", (stored_file_path, document_id))
+
+    def get_ca_document(self, document_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM ca_documents WHERE id=?", (document_id,)).fetchone()
+        return dict(row) if row else None
 
     def get_processed_chunk_indexes(self, document_id: int) -> set[int]:
         """Chunk indexes that already produced at least one saved question (for resume)."""

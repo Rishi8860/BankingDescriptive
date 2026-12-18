@@ -32,6 +32,7 @@ from rbi_descriptive_coach.models import EvaluationContext, QuestionRequest
 from rbi_descriptive_coach.services.keyring_service import ApiKeyStore
 from rbi_descriptive_coach.storage.repository import Repository
 from rbi_descriptive_coach.ui.current_affairs_page import CurrentAffairsPage
+from rbi_descriptive_coach.ui.icons import nav_icon
 from rbi_descriptive_coach.ui.dashboard_page import DashboardPage
 from rbi_descriptive_coach.ui.practice_page import PracticePage
 from rbi_descriptive_coach.ui.progress_page import ProgressPage
@@ -85,22 +86,25 @@ class MainWindow(QMainWindow):
         self.nav.setFixedWidth(210)
         self.nav.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.nav_items = [
-            ("📊   Dashboard", "dashboard"),
-            ("✍️   Custom practice", "practice"),
-            ("📝   Answer editor", "writing"),
-            ("📚   Question bank", "question_bank"),
-            ("🗞️   Current affairs", "current_affairs"),
-            ("📈   Progress log", "progress"),
-            ("⚙️   Settings", "settings"),
+            ("Dashboard", "dashboard", "dashboard"),
+            ("Custom practice", "practice", "practice"),
+            ("Answer editor", "writing", "write"),
+            ("Question bank", "question_bank", "bank"),
+            ("Current affairs", "current_affairs", "newspaper"),
+            ("Progress log", "progress", "progress"),
+            ("Settings", "settings", "settings"),
         ]
-        for label, key in self.nav_items:
-            item = QListWidgetItem(label)
+        for label, key, icon_name in self.nav_items:
+            item = QListWidgetItem(nav_icon(icon_name), label)
             item.setData(Qt.ItemDataRole.UserRole, key)
             self.nav.addItem(item)
         self.nav.setCurrentRow(0)
 
         nav_container = QWidget()
         nav_container.setObjectName("navContainer")
+        # Plain QWidget does not paint stylesheet backgrounds without this attribute.
+        nav_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        nav_container.setFixedWidth(232)
         nav_layout = QVBoxLayout(nav_container)
         nav_layout.setContentsMargins(0, 0, 0, 0)
         nav_layout.setSpacing(0)
@@ -154,109 +158,132 @@ class MainWindow(QMainWindow):
         self.settings.settings_saved.connect(self._settings_saved)
 
     def _apply_stylesheet(self) -> None:
+        # Design tokens from design-system/banking-descriptive-coach/MASTER.md
+        # (Minimalism & Swiss Style - trust navy + premium gold)
         self.setStyleSheet(
             """
             QMainWindow, QWidget {
-                background: #f1f5f9;
-                color: #0f172a;
-                font-family: 'Segoe UI', Arial;
+                background: #F8FAFC;
+                color: #020617;
                 font-size: 14px;
             }
 
-            /* Sidebar */
-            QWidget#navContainer { background: #0b1324; }
+            /* ---- Sidebar (primary navy #0F172A) ---- */
+            QWidget#navContainer { background: #0F172A; }
             QLabel#brandLabel {
+                background: transparent;
                 color: white; font-size: 16px; font-weight: 700;
-                padding: 26px 18px 18px 18px; border-bottom: 1px solid #1e293b;
+                padding: 26px 18px 18px 18px; border-bottom: 1px solid #1E293B;
             }
             QListWidget#navList {
-                background: #0b1324; color: #cbd5e1; border: none; padding: 14px 10px; font-size: 14px;
+                background: #0F172A; color: #CBD5E1; border: none; padding: 14px 10px; font-size: 14px;
                 outline: none;
             }
-            QListWidget#navList::item { padding: 12px 12px; border-radius: 8px; margin: 3px 0; }
-            QListWidget#navList::item:hover { background: #172036; color: white; }
-            QListWidget#navList::item:selected { background: #2563eb; color: white; font-weight: 600; }
+            QListWidget#navList::item { padding: 11px 12px; border-radius: 8px; margin: 3px 0; }
+            QListWidget#navList::item:hover { background: #1E293B; color: white; }
+            QListWidget#navList::item:selected {
+                background: #1E3A8A; color: white; font-weight: 600;
+                border-left: 3px solid #A16207;
+            }
 
-            /* Typography */
-            QLabel#pageTitle { font-size: 25px; font-weight: 700; color: #0f172a; }
-            QLabel#sectionTitle { font-size: 16px; font-weight: 700; color: #1e293b; }
-            QLabel#muted { color: #64748b; }
-            QLabel#statValue { font-size: 23px; font-weight: 700; color: #1d4ed8; }
-            QLabel#timerLabel { font-size: 16px; font-weight: 700; color: #b45309; }
+            /* ---- Typography ---- */
+            QLabel#pageTitle { font-size: 24px; font-weight: 700; color: #020617; }
+            QLabel#sectionTitle { font-size: 16px; font-weight: 600; color: #0F172A; }
+            QLabel#muted { color: #475569; }
+            QLabel#statValue { font-size: 23px; font-weight: 700; color: #1E3A8A; }
+            QLabel#timerLabel { font-size: 16px; font-weight: 700; color: #A16207; }
             QLabel#noticeLabel {
-                color: #92400e; background: #fffbeb; border: 1px solid #fde68a;
+                color: #78350F; background: #FFFBEB; border: 1px solid #FDE68A;
                 border-radius: 8px; padding: 10px 12px;
             }
 
-            /* Cards */
+            /* ---- Cards (Swiss minimal: white, 1px border, sharp corners) ---- */
             QFrame#card, QLabel#card {
-                background: white; border: 1px solid #e5e9f0; border-radius: 14px; padding: 16px;
+                background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 16px;
             }
             QFrame#dailyRow {
-                background: #f8fafc; border: 1px solid #e5e9f0; border-radius: 10px;
+                background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px;
             }
-            QFrame#dailyRow:hover { border: 1px solid #c7d2e3; }
-            QLabel#dailyRowTitle { font-weight: 650; color: #0f172a; }
+            QFrame#dailyRow:hover { border: 1px solid #94A3B8; }
+            QLabel#dailyRowTitle { font-weight: 600; color: #020617; }
 
-            /* Inputs */
+            /* ---- Inputs ---- */
             QTextEdit, QTextBrowser, QLineEdit, QComboBox, QSpinBox, QTableWidget, QListWidget {
-                background: white; border: 1px solid #d6dce5; border-radius: 9px; padding: 8px;
-                selection-background-color: #bfdbfe;
+                background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 8px; padding: 8px;
+                selection-background-color: #DBEAFE; selection-color: #020617;
             }
             QComboBox::drop-down { border: none; width: 22px; }
-            QTextEdit:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus {
-                border: 1px solid #2563eb;
+            QTextEdit:focus, QTextBrowser:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
+            QTableWidget:focus, QListWidget:focus {
+                border: 2px solid #0F172A;
             }
-            QTextEdit#questionBox { background: #eff6ff; border: 1px solid #bfdbfe; font-weight: 600; }
+            QTextEdit#questionBox { background: #EFF6FF; border: 1px solid #BFDBFE; font-weight: 600; }
             QTextEdit#answerReview { line-height: 160%; font-size: 15px; padding: 14px; }
-            QListWidget::item { border-radius: 10px; margin: 5px 2px; padding: 0px; }
-            QListWidget::item:selected { background: transparent; border: 2px solid #2563eb; }
+            QListWidget::item { border-radius: 8px; margin: 5px 2px; padding: 0px; }
+            QListWidget::item:selected { background: transparent; border: 2px solid #1E3A8A; }
 
-            /* Buttons */
+            /* ---- Buttons: gold CTA per design tokens ---- */
             QPushButton {
-                background: #e2e8f0; color: #0f172a; border: none; border-radius: 9px;
+                background: #E8ECF1; color: #0F172A; border: none; border-radius: 8px;
                 padding: 10px 16px; font-weight: 600;
             }
-            QPushButton:hover { background: #cbd5e1; }
-            QPushButton:disabled { background: #eef2f7; color: #9aa6b6; }
-            QPushButton#primaryAction { background: #2563eb; color: white; }
-            QPushButton#primaryAction:hover { background: #1d4ed8; }
-            QPushButton#primaryAction:disabled { background: #93b4f1; color: #eef3fe; }
-            QPushButton#secondaryAction { background: #e5e9f0; color: #1e293b; }
-            QPushButton#secondaryAction:hover { background: #d8dee8; }
-            QPushButton#dangerButton { background: #fee2e2; color: #b91c1c; }
-            QPushButton#dangerButton:hover { background: #fecaca; }
+            QPushButton:hover { background: #DDE3EA; }
+            QPushButton:pressed { background: #CBD5E1; }
+            QPushButton:disabled { background: #F1F5F9; color: #94A3B8; }
+            QPushButton#primaryAction { background: #A16207; color: #FFFFFF; }
+            QPushButton#primaryAction:hover { background: #854D06; }
+            QPushButton#primaryAction:pressed { background: #713F12; }
+            QPushButton#primaryAction:disabled { background: #D6C9A8; color: #F8FAFC; }
+            QPushButton#secondaryAction { background: #E8ECF1; color: #0F172A; }
+            QPushButton#secondaryAction:hover { background: #DDE3EA; }
+            QPushButton#dangerButton { background: #FEE2E2; color: #B91C1C; }
+            QPushButton#dangerButton:hover { background: #FECACA; }
 
-            /* Tabs & tables */
+            /* ---- Scroll areas & bars ---- */
             QScrollArea#pageScroll { background: transparent; border: none; }
             QScrollArea#pageScroll > QWidget > QWidget { background: transparent; }
             QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
-            QScrollBar::handle:vertical { background: #c3ccd9; border-radius: 5px; min-height: 28px; }
-            QScrollBar::handle:vertical:hover { background: #9aa8bd; }
+            QScrollBar::handle:vertical { background: #CBD5E1; border-radius: 5px; min-height: 28px; }
+            QScrollBar::handle:vertical:hover { background: #94A3B8; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
             QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
-            QScrollBar::handle:horizontal { background: #c3ccd9; border-radius: 5px; min-width: 28px; }
+            QScrollBar::handle:horizontal { background: #CBD5E1; border-radius: 5px; min-width: 28px; }
             QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-            QTabWidget::pane { border: 1px solid #e5e9f0; border-radius: 10px; background: white; top: -1px; }
-            QTabBar::tab {
-                padding: 9px 16px; margin-right: 4px; background: #e5e9f0; color: #475569;
-                border-top-left-radius: 9px; border-top-right-radius: 9px; font-weight: 600;
-            }
-            QTabBar::tab:selected { background: white; color: #1d4ed8; }
-            QHeaderView::section {
-                background: #f8fafc; border: none; border-bottom: 1px solid #e5e9f0; padding: 9px; font-weight: 650;
-            }
-            QTableWidget { gridline-color: #eef2f7; }
-            QTableWidget::item:selected { background: #dbeafe; color: #0f172a; }
 
-            /* Status bar */
-            QStatusBar { background: #0b1324; color: #cbd5e1; }
+            /* ---- Tabs & tables ---- */
+            QTabWidget::pane { border: 1px solid #E2E8F0; border-radius: 8px; background: #FFFFFF; top: -1px; }
+            QTabBar::tab {
+                padding: 9px 16px; margin-right: 4px; background: #E8ECF1; color: #475569;
+                border-top-left-radius: 8px; border-top-right-radius: 8px; font-weight: 600;
+            }
+            QTabBar::tab:selected { background: #FFFFFF; color: #1E3A8A; }
+            QTabBar::tab:hover:!selected { background: #DDE3EA; }
+            QHeaderView::section {
+                background: #F8FAFC; border: none; border-bottom: 1px solid #E2E8F0; padding: 9px; font-weight: 600;
+                color: #475569;
+            }
+            QTableWidget { gridline-color: #F1F5F9; }
+            QTableWidget::item:selected { background: #DBEAFE; color: #020617; }
+
+            /* ---- Progress bars ---- */
+            QProgressBar {
+                background: #E8ECF1; border: none; border-radius: 6px; height: 12px;
+                text-align: center; color: #475569; font-size: 11px;
+            }
+            QProgressBar::chunk { background: #A16207; border-radius: 6px; }
+
+            /* ---- Radio/checkbox spacing ---- */
+            QRadioButton, QCheckBox { spacing: 8px; padding: 3px 0; }
+            QRadioButton::indicator, QCheckBox::indicator { width: 16px; height: 16px; }
+
+            /* ---- Status bar ---- */
+            QStatusBar { background: #0F172A; color: #CBD5E1; }
             """
         )
 
     def show_page(self, key: str) -> None:
         self.stack.setCurrentIndex(self.page_indexes[key])
-        for row, (_, nav_key) in enumerate(self.nav_items):
+        for row, (_label, nav_key, _icon) in enumerate(self.nav_items):
             if nav_key == key:
                 self.nav.blockSignals(True)
                 self.nav.setCurrentRow(row)
@@ -388,6 +415,18 @@ class MainWindow(QMainWindow):
                 )
                 done_chunks = set()
                 resumed = False
+
+            # Archive the PDF so users can later open the exact source file per question.
+            try:
+                from rbi_descriptive_coach.services.current_affairs import archive_pdf
+
+                if existing and existing.get("stored_file_path"):
+                    pass  # already archived
+                else:
+                    stored_path = archive_pdf(pdf_path, extraction.file_hash)
+                    self.repo.set_ca_document_file_path(document_id, stored_path)
+            except Exception:
+                pass  # archiving is a convenience; never block generation on a copy failure
 
             progress_events.append((0, total_chunks, self.repo.count_mcq_questions(document_id)))
             service = GeminiCoachService(key, model)

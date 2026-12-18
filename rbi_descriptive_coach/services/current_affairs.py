@@ -51,3 +51,19 @@ def align_excerpt_to_source(source_excerpt: str, source_text: str) -> tuple[str,
             page = int(page_matches[-1]) if page_matches else None
             return exact, page
     return None
+
+
+def archive_pdf(pdf_path: str | Path, file_hash: str) -> str:
+    """Copy an uploaded PDF into the app's data directory, named by content hash.
+
+    Archiving by hash means re-uploading the same file never duplicates storage,
+    and every generated MCQ can later be traced back to its exact source file.
+    """
+    from rbi_descriptive_coach.config import ca_pdfs_dir
+
+    destination = ca_pdfs_dir() / f"{file_hash}.pdf"
+    if not destination.exists():
+        import shutil
+
+        shutil.copy2(pdf_path, destination)
+    return str(destination)
