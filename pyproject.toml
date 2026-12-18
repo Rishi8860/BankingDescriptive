@@ -16,6 +16,7 @@ dependencies = [
     "pydantic==2.14.4",
     "keyring==25.7.0",
     "platformdirs==4.14.10",
+    "pypdf==7.4.1",
 ]
 
 [project.optional-dependencies]

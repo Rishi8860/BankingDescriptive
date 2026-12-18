@@ -31,6 +31,7 @@ from rbi_descriptive_coach.config import (
 from rbi_descriptive_coach.models import EvaluationContext, QuestionRequest
 from rbi_descriptive_coach.services.keyring_service import ApiKeyStore
 from rbi_descriptive_coach.storage.repository import Repository
+from rbi_descriptive_coach.ui.current_affairs_page import CurrentAffairsPage
 from rbi_descriptive_coach.ui.dashboard_page import DashboardPage
 from rbi_descriptive_coach.ui.practice_page import PracticePage
 from rbi_descriptive_coach.ui.progress_page import ProgressPage
@@ -56,6 +57,7 @@ class MainWindow(QMainWindow):
         self.results = ResultsPage(self.repo)
         self.progress = ProgressPage(self.repo)
         self.question_bank = QuestionBankPage(self.repo)
+        self.current_affairs = CurrentAffairsPage(self.repo)
         self.settings = SettingsPage(self.repo, self.key_store)
 
         self.stack = QStackedWidget()
@@ -63,7 +65,7 @@ class MainWindow(QMainWindow):
         # off out of frame at small window sizes. Writing/results manage their
         # own space with stretchy editors and internal scrolling, so they are
         # stacked directly to preserve their expanding layouts.
-        scroll_wrapped = {"dashboard", "practice", "progress", "question_bank", "settings"}
+        scroll_wrapped = {"dashboard", "practice", "progress", "question_bank", "current_affairs", "settings"}
         self.page_indexes = {}
         for key, page in [
             ("dashboard", self.dashboard),
@@ -72,6 +74,7 @@ class MainWindow(QMainWindow):
             ("results", self.results),
             ("progress", self.progress),
             ("question_bank", self.question_bank),
+            ("current_affairs", self.current_affairs),
             ("settings", self.settings),
         ]:
             widget = self._scrolled_page(page) if key in scroll_wrapped else page
@@ -86,6 +89,7 @@ class MainWindow(QMainWindow):
             ("✍️   Custom practice", "practice"),
             ("📝   Answer editor", "writing"),
             ("📚   Question bank", "question_bank"),
+            ("🗞️   Current affairs", "current_affairs"),
             ("📈   Progress log", "progress"),
             ("⚙️   Settings", "settings"),
         ]
@@ -145,6 +149,7 @@ class MainWindow(QMainWindow):
         self.writing.submitted.connect(self.evaluate_attempt)
         self.progress.open_attempt_requested.connect(self.open_existing_evaluation)
         self.question_bank.practice_requested.connect(self.open_question_for_practice)
+        self.current_affairs.upload_requested.connect(self.process_current_affairs_pdf)
         self.settings.test_requested.connect(self.test_gemini_key)
         self.settings.settings_saved.connect(self._settings_saved)
 
@@ -263,6 +268,8 @@ class MainWindow(QMainWindow):
             self.progress.refresh()
         elif key == "question_bank":
             self.question_bank.refresh()
+        elif key == "current_affairs":
+            self.current_affairs.refresh()
 
     def _nav_changed(self, row: int) -> None:
         if 0 <= row < len(self.nav_items):
@@ -321,6 +328,80 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Gemini connection failed", 5000)
 
         self._run_worker(lambda: GeminiCoachService(api_key, model).validate_api_key(), success, failure)
+
+
+    def process_current_affairs_pdf(self, month_label: str, pdf_path: str) -> None:
+        key = self._api_key()
+        if not key:
+            return
+        model = self._model()
+        self.current_affairs.set_upload_busy(
+            True,
+            "Reading the PDF and generating MCQs with Gemini. Large monthly PDFs can take several minutes; please keep the app open.",
+        )
+        self.statusBar().showMessage("Generating current-affairs MCQs…")
+
+        def work() -> dict[str, Any]:
+            from rbi_descriptive_coach.services.current_affairs import extract_and_prepare
+
+            extraction, chunks = extract_and_prepare(pdf_path)
+            existing = self.repo.get_ca_document_by_hash(extraction.file_hash)
+            if existing and self.repo.count_mcq_questions(int(existing["id"])) > 0:
+                return {
+                    "duplicate": True,
+                    "document_id": int(existing["id"]),
+                    "inserted": 0,
+                    "question_count": self.repo.count_mcq_questions(int(existing["id"])),
+                }
+            service = GeminiCoachService(key, model)
+            generation = service.generate_current_affairs_mcqs(month_label, chunks)
+            return {
+                "duplicate": False,
+                "month_label": month_label,
+                "file_name": pdf_path.replace("\\", "/").split("/")[-1],
+                "file_hash": extraction.file_hash,
+                "extracted_chars": len(extraction.full_text),
+                "page_count": extraction.page_count,
+                "questions": generation["questions"],
+                "failed_chunks": generation.get("failed_chunks", []),
+                "chunk_count": generation.get("chunk_count", len(chunks)),
+            }
+
+        def success(payload: object) -> None:
+            data = payload if isinstance(payload, dict) else {}
+            if data.get("duplicate"):
+                count = int(data.get("question_count") or 0)
+                self.current_affairs.set_upload_busy(
+                    False,
+                    f"This exact PDF was already processed. Reusing the existing {count} stored questions instead of making another Gemini call.",
+                )
+                self.statusBar().showMessage("PDF already imported", 5000)
+            else:
+                document_id, inserted = self.repo.save_ca_document_with_mcqs(
+                    month_label=str(data["month_label"]),
+                    file_name=str(data["file_name"]),
+                    file_hash=str(data["file_hash"]),
+                    extracted_chars=int(data["extracted_chars"]),
+                    page_count=int(data["page_count"]),
+                    questions=data["questions"],
+                )
+                total = self.repo.count_mcq_questions(document_id)
+                failed_chunks = data.get("failed_chunks") or []
+                warning = ""
+                if failed_chunks:
+                    warning = f" Warning: {len(failed_chunks)} of {data.get('chunk_count', 0)} text chunks could not be processed, so coverage may be incomplete."
+                self.current_affairs.set_upload_busy(
+                    False,
+                    f"Import complete: {inserted} new MCQs stored ({total} total for this PDF), each with answer, explanation, source excerpt, and page." + warning,
+                )
+                self.statusBar().showMessage("Current-affairs MCQs generated", 5000)
+            self.current_affairs.refresh()
+
+        def failure(error: str) -> None:
+            self.current_affairs.set_upload_busy(False, "MCQ generation failed. Your PDF was not imported; try again after checking the file and Gemini connection.")
+            self._show_error("Current-affairs MCQ generation failed", error)
+
+        self._run_worker(work, success, failure)
 
     def start_daily_for_paper(self, exam: str, paper: str) -> None:
         row = self.dashboard.daily_row(exam, paper)

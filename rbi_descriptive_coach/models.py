@@ -101,3 +101,31 @@ class AttemptSummary(BaseModel):
     performance_band: str | None
     word_count: int | None
     time_taken_seconds: int | None
+
+
+class MCQQuestion(BaseModel):
+    question: str = Field(min_length=10)
+    options: list[str] = Field(min_length=4, max_length=4)
+    correct_option: Literal["A", "B", "C", "D"]
+    explanation: str = ""
+    source_excerpt: str = Field(min_length=10)
+    source_page: int | None = Field(default=None, ge=1)
+    topic: str = "Current Affairs"
+    difficulty: str = "Moderate"
+
+    @field_validator("options")
+    @classmethod
+    def clean_options(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value]
+        if len(set(cleaned)) != 4 or any(not item for item in cleaned):
+            raise ValueError("MCQ must contain four distinct non-empty options")
+        return cleaned
+
+    @field_validator("question", "explanation", "source_excerpt", "topic", "difficulty")
+    @classmethod
+    def clean_text(cls, value: str) -> str:
+        return " ".join(value.split()).strip()
+
+
+class MCQGenerationBatch(BaseModel):
+    questions: list[MCQQuestion] = Field(default_factory=list, max_length=25)

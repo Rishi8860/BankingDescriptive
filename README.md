@@ -8,6 +8,7 @@ Everything runs on your machine — no backend server, no accounts, no cloud dat
 
 ### Practice
 
+- **Current Affairs MCQ tests** — upload a monthly current-affairs PDF once; the app extracts text page-by-page, uses a LangGraph coverage-auditing workflow to generate exam-oriented MCQs, stores question/options/correct answer/explanation/source excerpt/page in SQLite, and provides randomized scored quizzes with monthly and topic-wise progress tracking
 - **AI-generated questions** for all descriptive papers:
   - RBI Grade B — Economic & Social Issues (15-marker analytical / 10-marker conceptual)
   - RBI Grade B — Finance & Management (15-marker analytical / 10-marker conceptual)
@@ -74,6 +75,8 @@ Both agentic workflows live in `rbi_descriptive_coach/agents/workflows.py`:
 
 1. **Question generation graph** — builds an exam-aware prompt, invokes Gemini, parses and validates the structured output, retries with a correction prompt on malformed responses.
 2. **Evaluation graph** — selects the correct rubric for the exam/paper/question type, evaluates with exact-span extraction requirements, normalizes and scales scores to the question's marks, then aligns improvement spans back to character offsets in the original answer (exact, case-insensitive, and whitespace-flexible matching with graceful fallback).
+
+3. **Current-affairs MCQ graph** — extracts page-aware chunks from an uploaded PDF, generates grounded MCQs, runs a supplemental coverage-audit pass for missed facts, validates four-option structure, deduplicates questions, and persists source excerpts/page references for verification.
 
 ## Download
 
@@ -160,6 +163,7 @@ rbi_descriptive_coach/
     practice_page.py       exam/paper/topic cascading setup form
     writing_page.py        timed answer editor with autosave
     results_page.py        scores, inline highlights, model/improved answers
+    current_affairs_page.py PDF import, MCQ quiz interface, preparation tracking
     question_bank_page.py  generated question library
     progress_page.py       attempt history and trends
     settings_page.py       API key, model, strictness

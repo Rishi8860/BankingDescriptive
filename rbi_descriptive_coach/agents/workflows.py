@@ -6,8 +6,15 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import END, START, StateGraph
 
-from rbi_descriptive_coach.models import EvaluationContext, EvaluationResult, GeneratedQuestion, QuestionRequest
+from rbi_descriptive_coach.models import (
+    EvaluationContext,
+    EvaluationResult,
+    GeneratedQuestion,
+    MCQGenerationBatch,
+    QuestionRequest,
+)
 from rbi_descriptive_coach.services.gemini import GeminiClientFactory
+from rbi_descriptive_coach.services.current_affairs import align_excerpt_to_source
 from rbi_descriptive_coach.services.highlighting import align_improvement_spans
 
 
@@ -369,6 +376,186 @@ class EvaluationWorkflow:
         return result
 
 
+class MCQGraphState(TypedDict, total=False):
+    month_label: str
+    chunks: list[dict[str, object]]
+    questions: list
+    validation_errors: list[str]
+    failed_chunks: list[str]
+    error: str | None
+
+
+class CurrentAffairsMCQWorkflow:
+    """LangGraph workflow that converts extracted current-affairs PDF chunks into MCQs.
+
+    A monthly PDF is usually far larger than a single reliable structured-output
+    response. The workflow therefore performs one generation pass over page-aware
+    chunks inside a single upload operation, then validates and deduplicates all
+    generated questions before returning them.
+    """
+
+    def __init__(self, client_factory: GeminiClientFactory):
+        parser = PydanticOutputParser(pydantic_object=MCQGenerationBatch)
+        llm = client_factory.create(temperature=0.2, max_tokens=12288)
+        prompt = ChatPromptTemplate.from_messages(
+            [
+                (
+                    "system",
+                    "You are an expert current-affairs MCQ item writer for RBI Grade B, IBPS, and SBI PO exams. "
+                    "Create factual, unambiguous, exam-quality multiple-choice questions strictly grounded in the supplied PDF text. "
+                    "Do not use outside knowledge. Do not invent facts. Every question must be independently answerable from the source excerpt.",
+                ),
+                (
+                    "human",
+                    "Create as many useful MCQs as possible from this current-affairs material for {month_label}, up to 25 questions.\n\n"
+                    "PDF CHUNK:\n{chunk_text}\n\n"
+                    "Mandatory rules:\n"
+                    "- Cover all distinct facts, schemes, reports, indices, appointments, awards, summits, sports, economy/banking updates, dates, numbers, organizations, and places in the chunk.\n"
+                    "- Do not create duplicate or near-duplicate questions.\n"
+                    "- Each question must have exactly four plausible options labelled implicitly as A, B, C, D in the options array.\n"
+                    "- correct_option must be exactly one of A, B, C, D.\n"
+                    "- Distractors should be realistic, but only one option can be correct.\n"
+                    "- source_excerpt must be copied verbatim from the PDF chunk and contain the evidence needed to verify the answer. Keep it between 15 and 70 words.\n"
+                    "- source_page must be the page number shown in the nearest [Page N] marker before the evidence.\n"
+                    "- Prefer direct fact-recall and application-style exam questions over trivial wording transformations.\n"
+                    "- explanation should be concise and cite the key fact.\n"
+                    "- Assign a short topic label such as Economy, Banking, Schemes, Reports, Appointments, Sports, Awards, International, or Miscellaneous.\n"
+                    "- If the chunk is repetitive, avoid repeating the same fact in multiple questions.\n\n"
+                    "{format_instructions}",
+                ),
+            ]
+        )
+        self.chain = prompt | llm | parser
+        coverage_prompt = ChatPromptTemplate.from_messages(
+            [
+                (
+                    "system",
+                    "You are a strict coverage auditor for banking-exam current-affairs MCQ creation. "
+                    "Your only job is to find factual points in the supplied PDF text that are not already covered by existing questions "
+                    "and convert those missing points into additional source-grounded MCQs.",
+                ),
+                (
+                    "human",
+                    "Month: {month_label}\n\n"
+                    "PDF CHUNK:\n{chunk_text}\n\n"
+                    "QUESTIONS ALREADY CREATED:\n{existing_questions}\n\n"
+                    "Find important facts in the PDF chunk that are NOT covered above. Create additional MCQs only for those missing facts, up to 15 questions. "
+                    "If coverage is already complete, return an empty questions array. Follow the same rules: exactly four distinct options, one correct_option, "
+                    "verbatim source_excerpt of 15-70 words, nearest source_page, concise explanation, and no duplicates.\n\n"
+                    "{format_instructions}",
+                ),
+            ]
+        )
+        self.coverage_chain = coverage_prompt | llm | parser
+        self.format_instructions = parser.get_format_instructions()
+        self.graph = self._build_graph()
+
+    def _prepare(self, state: MCQGraphState) -> dict[str, Any]:
+        return {"questions": [], "validation_errors": [], "failed_chunks": [], "error": None}
+
+    def _generate(self, state: MCQGraphState) -> dict[str, Any]:
+        generated = []
+        failed: list[str] = []
+        chunks = state["chunks"]
+        for index, chunk in enumerate(chunks, start=1):
+            try:
+                batch = None
+                primary_error: Exception | None = None
+                # Retry malformed/truncated structured output once per chunk. Network
+                # retries are already handled by the model client; this primarily
+                # protects coverage from parser failures.
+                for _ in range(2):
+                    try:
+                        batch = self.chain.invoke(
+                            {
+                                "month_label": state["month_label"],
+                                "chunk_text": chunk["text"],
+                                "format_instructions": self.format_instructions,
+                            }
+                        )
+                        break
+                    except Exception as exc:
+                        primary_error = exc
+                if batch is None:
+                    raise primary_error or RuntimeError("primary MCQ generation failed")
+                generated.extend(batch.questions)
+                # Coverage-auditing pass: ask the model to identify facts missed by the
+                # first pass and convert only those into additional MCQs. This makes the
+                # upload coverage-oriented rather than a single shallow extraction pass.
+                existing = "\n".join(f"- {item.question}" for item in batch.questions) or "- none"
+                try:
+                    supplemental = self.coverage_chain.invoke(
+                        {
+                            "month_label": state["month_label"],
+                            "chunk_text": chunk["text"],
+                            "existing_questions": existing,
+                            "format_instructions": self.format_instructions,
+                        }
+                    )
+                    generated.extend(supplemental.questions)
+                except Exception:
+                    # Supplemental coverage is valuable but should not discard the primary batch.
+                    pass
+            except Exception as exc:
+                failed.append(f"chunk {index}: {exc}")
+        return {"questions": generated, "failed_chunks": failed}
+
+    @staticmethod
+    def _normalized_key(text: str) -> str:
+        return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+    def _validate(self, state: MCQGraphState) -> dict[str, Any]:
+        valid = []
+        seen: set[str] = set()
+        errors: list[str] = []
+        chunk_texts = [str(chunk.get("text", "")) for chunk in state["chunks"]]
+        combined_raw = "\n".join(chunk_texts)
+
+        for question in state.get("questions", []):
+            key = self._normalized_key(question.question)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            # Re-anchor citations to exact PDF text using punctuation-insensitive
+            # word matching. This keeps the source excerpt verifiable even when the
+            # model slightly changes punctuation or whitespace while copying it.
+            aligned = align_excerpt_to_source(question.source_excerpt, combined_raw)
+            if aligned:
+                exact_excerpt, detected_page = aligned
+                updates = {"source_excerpt": exact_excerpt}
+                if detected_page is not None:
+                    updates["source_page"] = detected_page
+                question = question.model_copy(update=updates)
+            valid.append(question)
+
+        if not valid:
+            errors.append("No valid MCQs were generated from the PDF.")
+        if state.get("failed_chunks") and len(state["failed_chunks"]) == len(state["chunks"]):
+            errors.append("All generation chunks failed: " + " | ".join(state["failed_chunks"][:2]))
+        return {"questions": valid, "validation_errors": errors}
+
+    def _build_graph(self):
+        workflow = StateGraph(MCQGraphState)
+        workflow.add_node("prepare", self._prepare)
+        workflow.add_node("generate", self._generate)
+        workflow.add_node("validate", self._validate)
+        workflow.add_edge(START, "prepare")
+        workflow.add_edge("prepare", "generate")
+        workflow.add_edge("generate", "validate")
+        workflow.add_edge("validate", END)
+        return workflow.compile()
+
+    def generate(self, month_label: str, chunks: list[dict[str, object]]) -> list:
+        state = self.graph.invoke({"month_label": month_label, "chunks": chunks})
+        errors = state.get("validation_errors", [])
+        questions = state.get("questions", [])
+        self.failed_chunks = list(state.get("failed_chunks", []))
+        self.chunk_count = len(chunks)
+        if errors or not questions:
+            raise RuntimeError("Could not generate valid MCQs: " + "; ".join(errors or ["unknown error"]))
+        return questions
+
+
 class GeminiCoachService:
     """Facade used by the UI for question generation, evaluation, and key validation."""
 
@@ -381,6 +568,15 @@ class GeminiCoachService:
 
     def evaluate_answer(self, context: EvaluationContext) -> EvaluationResult:
         return EvaluationWorkflow(self.factory).evaluate(context)
+
+    def generate_current_affairs_mcqs(self, month_label: str, chunks: list[dict[str, object]]):
+        workflow = CurrentAffairsMCQWorkflow(self.factory)
+        questions = workflow.generate(month_label, chunks)
+        return {
+            "questions": questions,
+            "failed_chunks": getattr(workflow, "failed_chunks", []),
+            "chunk_count": getattr(workflow, "chunk_count", len(chunks)),
+        }
 
     def validate_api_key(self) -> bool:
         llm = self.factory.create(temperature=0, max_tokens=512, json_output=False)

@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from rbi_descriptive_coach.config import database_path
-from rbi_descriptive_coach.models import EvaluationResult, GeneratedQuestion
+from rbi_descriptive_coach.models import EvaluationResult, GeneratedQuestion, MCQQuestion
+from rbi_descriptive_coach.services.current_affairs import question_fingerprint
 
 
 def utc_now() -> str:
@@ -91,6 +92,57 @@ class Repository:
                     suggestion TEXT NOT NULL,
                     rewrite TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS ca_documents (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    month_label TEXT NOT NULL,
+                    file_name TEXT NOT NULL,
+                    file_hash TEXT NOT NULL UNIQUE,
+                    extracted_chars INTEGER NOT NULL,
+                    page_count INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ready',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mcq_questions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    document_id INTEGER NOT NULL REFERENCES ca_documents(id) ON DELETE CASCADE,
+                    question_text TEXT NOT NULL,
+                    option_a TEXT NOT NULL,
+                    option_b TEXT NOT NULL,
+                    option_c TEXT NOT NULL,
+                    option_d TEXT NOT NULL,
+                    correct_option TEXT NOT NULL CHECK(correct_option IN ('A','B','C','D')),
+                    explanation TEXT NOT NULL DEFAULT '',
+                    source_excerpt TEXT NOT NULL,
+                    source_page INTEGER,
+                    topic TEXT NOT NULL DEFAULT 'Current Affairs',
+                    difficulty TEXT NOT NULL DEFAULT 'Moderate',
+                    fingerprint TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_mcq_questions_document ON mcq_questions(document_id);
+                CREATE TABLE IF NOT EXISTS mcq_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    document_id INTEGER REFERENCES ca_documents(id) ON DELETE SET NULL,
+                    quiz_size INTEGER NOT NULL,
+                    correct_count INTEGER NOT NULL DEFAULT 0,
+                    answered_count INTEGER NOT NULL DEFAULT 0,
+                    score_percent REAL,
+                    started_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mcq_attempt_answers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    attempt_id INTEGER NOT NULL REFERENCES mcq_attempts(id) ON DELETE CASCADE,
+                    question_id INTEGER NOT NULL REFERENCES mcq_questions(id) ON DELETE CASCADE,
+                    selected_option TEXT NOT NULL CHECK(selected_option IN ('A','B','C','D')),
+                    correct_option TEXT NOT NULL CHECK(correct_option IN ('A','B','C','D')),
+                    is_correct INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(attempt_id, question_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_mcq_answers_question ON mcq_attempt_answers(question_id);
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -328,6 +380,225 @@ class Repository:
                 (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+
+    # ------------------------------------------------------------------
+    # Current Affairs MCQ persistence
+    # ------------------------------------------------------------------
+    def get_ca_document_by_hash(self, file_hash: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM ca_documents WHERE file_hash=?", (file_hash,)).fetchone()
+        return dict(row) if row else None
+
+    def save_ca_document_with_mcqs(
+        self,
+        *,
+        month_label: str,
+        file_name: str,
+        file_hash: str,
+        extracted_chars: int,
+        page_count: int,
+        questions: list[MCQQuestion],
+    ) -> tuple[int, int]:
+        """Save a current-affairs PDF document and its generated MCQs atomically.
+
+        Returns (document_id, inserted_question_count). Duplicate questions are
+        skipped through their normalized fingerprint.
+        """
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO ca_documents(month_label,file_name,file_hash,extracted_chars,page_count,status,created_at)
+                VALUES (?, ?, ?, ?, ?, 'ready', ?)
+                ON CONFLICT(file_hash) DO UPDATE SET
+                    month_label=excluded.month_label,
+                    file_name=excluded.file_name,
+                    extracted_chars=excluded.extracted_chars,
+                    page_count=excluded.page_count,
+                    status='ready'
+                """,
+                (month_label, file_name, file_hash, extracted_chars, page_count, now),
+            )
+            row = conn.execute("SELECT id FROM ca_documents WHERE file_hash=?", (file_hash,)).fetchone()
+            document_id = int(row["id"])
+            inserted = 0
+            for question in questions:
+                fingerprint = question_fingerprint(question.question)
+                result = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO mcq_questions(
+                        document_id,question_text,option_a,option_b,option_c,option_d,correct_option,
+                        explanation,source_excerpt,source_page,topic,difficulty,fingerprint,created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        document_id,
+                        question.question,
+                        question.options[0],
+                        question.options[1],
+                        question.options[2],
+                        question.options[3],
+                        question.correct_option,
+                        question.explanation,
+                        question.source_excerpt,
+                        question.source_page,
+                        question.topic,
+                        question.difficulty,
+                        fingerprint,
+                        now,
+                    ),
+                )
+                inserted += int(result.rowcount or 0)
+        return document_id, inserted
+
+    def list_ca_documents(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT d.*, COUNT(q.id) AS question_count
+                FROM ca_documents d
+                LEFT JOIN mcq_questions q ON q.document_id=d.id
+                GROUP BY d.id
+                ORDER BY d.created_at DESC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def count_mcq_questions(self, document_id: int | None = None) -> int:
+        query = "SELECT COUNT(*) c FROM mcq_questions"
+        params: tuple[Any, ...] = ()
+        if document_id is not None:
+            query += " WHERE document_id=?"
+            params = (document_id,)
+        with self.connect() as conn:
+            return int(conn.execute(query, params).fetchone()["c"])
+
+    def get_random_mcq_questions(self, document_id: int | None = None, limit: int = 10) -> list[dict[str, Any]]:
+        """Return random questions, prioritizing questions not answered correctly before."""
+        where = "WHERE q.document_id=?" if document_id is not None else ""
+        params: list[Any] = [document_id] if document_id is not None else []
+        params.append(limit)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT q.*,
+                       SUM(CASE WHEN a.is_correct=1 THEN 1 ELSE 0 END) AS correct_times,
+                       COUNT(a.id) AS answer_times
+                FROM mcq_questions q
+                LEFT JOIN mcq_attempt_answers a ON a.question_id=q.id
+                {where}
+                GROUP BY q.id
+                ORDER BY CASE WHEN COALESCE(SUM(CASE WHEN a.is_correct=1 THEN 1 ELSE 0 END),0)=0 THEN 0 ELSE 1 END,
+                         RANDOM()
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_mcq_attempt(self, document_id: int | None, quiz_size: int) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO mcq_attempts(document_id,quiz_size,started_at,created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (document_id, quiz_size, now, now),
+            )
+            return int(cur.lastrowid)
+
+    def save_mcq_answer(self, attempt_id: int, question_id: int, selected_option: str, correct_option: str) -> bool:
+        is_correct = int(selected_option == correct_option)
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO mcq_attempt_answers(attempt_id,question_id,selected_option,correct_option,is_correct,created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(attempt_id,question_id) DO UPDATE SET
+                    selected_option=excluded.selected_option,
+                    correct_option=excluded.correct_option,
+                    is_correct=excluded.is_correct,
+                    created_at=excluded.created_at
+                """,
+                (attempt_id, question_id, selected_option, correct_option, is_correct, utc_now()),
+            )
+        return bool(is_correct)
+
+    def complete_mcq_attempt(self, attempt_id: int) -> dict[str, Any] | None:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE mcq_attempts
+                SET correct_count=(SELECT COUNT(*) FROM mcq_attempt_answers WHERE attempt_id=? AND is_correct=1),
+                    answered_count=(SELECT COUNT(*) FROM mcq_attempt_answers WHERE attempt_id=?),
+                    score_percent=ROUND(100.0 * (SELECT COUNT(*) FROM mcq_attempt_answers WHERE attempt_id=? AND is_correct=1) / NULLIF(quiz_size,0), 1),
+                    completed_at=?
+                WHERE id=?
+                """,
+                (attempt_id, attempt_id, attempt_id, now, attempt_id),
+            )
+            row = conn.execute("SELECT * FROM mcq_attempts WHERE id=?", (attempt_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_mcq_attempts(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT a.*, d.month_label
+                FROM mcq_attempts a
+                LEFT JOIN ca_documents d ON d.id=a.document_id
+                WHERE a.completed_at IS NOT NULL
+                ORDER BY a.completed_at DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mcq_progress_stats(self) -> dict[str, Any]:
+        with self.connect() as conn:
+            totals = conn.execute(
+                """
+                SELECT COUNT(*) total_questions,
+                       (SELECT COUNT(*) FROM mcq_attempt_answers WHERE is_correct=1) correct_answers,
+                       (SELECT COUNT(*) FROM mcq_attempt_answers) total_answers,
+                       (SELECT COUNT(*) FROM mcq_attempts WHERE completed_at IS NOT NULL) completed_quizzes,
+                       (SELECT AVG(score_percent) FROM mcq_attempts WHERE completed_at IS NOT NULL) avg_score
+                FROM mcq_questions
+                """
+            ).fetchone()
+            month_rows = conn.execute(
+                """
+                SELECT d.month_label, COUNT(DISTINCT q.id) question_count,
+                       COUNT(aa.id) answers,
+                       SUM(CASE WHEN aa.is_correct=1 THEN 1 ELSE 0 END) correct,
+                       AVG(CASE WHEN aa.id IS NOT NULL THEN 100.0*aa.is_correct END) accuracy
+                FROM ca_documents d
+                LEFT JOIN mcq_questions q ON q.document_id=d.id
+                LEFT JOIN mcq_attempt_answers aa ON aa.question_id=q.id
+                GROUP BY d.id ORDER BY d.created_at DESC
+                """
+            ).fetchall()
+            topic_rows = conn.execute(
+                """
+                SELECT q.topic, COUNT(aa.id) answers,
+                       AVG(CASE WHEN aa.id IS NOT NULL THEN 100.0*aa.is_correct END) accuracy
+                FROM mcq_questions q
+                JOIN mcq_attempt_answers aa ON aa.question_id=q.id
+                GROUP BY q.topic ORDER BY accuracy ASC LIMIT 8
+                """
+            ).fetchall()
+        return {
+            "total_questions": totals["total_questions"],
+            "correct_answers": totals["correct_answers"] or 0,
+            "total_answers": totals["total_answers"] or 0,
+            "completed_quizzes": totals["completed_quizzes"] or 0,
+            "average_score": round(totals["avg_score"], 1) if totals["avg_score"] is not None else None,
+            "by_month": [dict(row) for row in month_rows],
+            "weak_topics": [dict(row) for row in topic_rows],
+        }
 
     def progress_stats(self) -> dict[str, Any]:
         with self.connect() as conn:

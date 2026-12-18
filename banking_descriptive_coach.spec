@@ -16,6 +16,7 @@ a = Analysis(
         'langgraph',
         'google.genai',
         'google.ai.generativelanguage',
+        'pypdf',
     ],
     hookspath=[],
     hooksconfig={},
