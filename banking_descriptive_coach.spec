@@ -37,6 +37,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
+    icon='rbi_descriptive_coach/assets/icon.ico' if __import__('os').path.exists('rbi_descriptive_coach/assets/icon.ico') else None,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

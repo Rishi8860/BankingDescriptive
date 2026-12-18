@@ -1,0 +1,64 @@
+Extracting PDF text: C:\Users\User\Desktop\The_Recitals_November_2026_8b6aa26082.pdf
+PDF ready: 110 pages -> 55 chunks
+RESUMING: 2 chunks already processed
+CHUNK 1/55 saved_total=27 new_this_run=0 failed=1 elapsed=4s
+CHUNK 2/55 saved_total=27 new_this_run=0 failed=2 elapsed=10s
+CHUNK 3/55 skipped (already done)
+CHUNK 4/55 saved_total=27 new_this_run=0 failed=3 elapsed=14s
+CHUNK 5/55 saved_total=27 new_this_run=0 failed=4 elapsed=20s
+CHUNK 6/55 skipped (already done)
+CHUNK 7/55 saved_total=27 new_this_run=0 failed=5 elapsed=24s
+CHUNK 8/55 saved_total=27 new_this_run=0 failed=6 elapsed=29s
+CHUNK 9/55 saved_total=27 new_this_run=0 failed=7 elapsed=34s
+CHUNK 10/55 saved_total=27 new_this_run=0 failed=8 elapsed=39s
+CHUNK 11/55 saved_total=27 new_this_run=0 failed=9 elapsed=43s
+CHUNK 12/55 saved_total=27 new_this_run=0 failed=10 elapsed=48s
+CHUNK 13/55 saved_total=27 new_this_run=0 failed=11 elapsed=52s
+CHUNK 14/55 saved_total=27 new_this_run=0 failed=12 elapsed=56s
+CHUNK 15/55 saved_total=27 new_this_run=0 failed=13 elapsed=61s
+CHUNK 16/55 saved_total=27 new_this_run=0 failed=14 elapsed=65s
+CHUNK 17/55 saved_total=27 new_this_run=0 failed=15 elapsed=69s
+CHUNK 18/55 saved_total=27 new_this_run=0 failed=16 elapsed=74s
+CHUNK 19/55 saved_total=27 new_this_run=0 failed=17 elapsed=77s
+CHUNK 20/55 saved_total=27 new_this_run=0 failed=18 elapsed=83s
+CHUNK 21/55 saved_total=27 new_this_run=0 failed=19 elapsed=87s
+CHUNK 22/55 saved_total=27 new_this_run=0 failed=20 elapsed=92s
+CHUNK 23/55 saved_total=27 new_this_run=0 failed=21 elapsed=97s
+CHUNK 24/55 saved_total=27 new_this_run=0 failed=22 elapsed=102s
+CHUNK 25/55 saved_total=27 new_this_run=0 failed=23 elapsed=106s
+CHUNK 26/55 saved_total=27 new_this_run=0 failed=24 elapsed=111s
+CHUNK 27/55 saved_total=27 new_this_run=0 failed=25 elapsed=117s
+CHUNK 28/55 saved_total=27 new_this_run=0 failed=26 elapsed=121s
+CHUNK 29/55 saved_total=27 new_this_run=0 failed=27 elapsed=126s
+CHUNK 30/55 saved_total=27 new_this_run=0 failed=28 elapsed=130s
+CHUNK 31/55 saved_total=27 new_this_run=0 failed=29 elapsed=134s
+CHUNK 32/55 saved_total=27 new_this_run=0 failed=30 elapsed=140s
+CHUNK 33/55 saved_total=27 new_this_run=0 failed=31 elapsed=145s
+CHUNK 34/55 saved_total=27 new_this_run=0 failed=32 elapsed=149s
+CHUNK 35/55 saved_total=27 new_this_run=0 failed=33 elapsed=153s
+CHUNK 36/55 saved_total=27 new_this_run=0 failed=34 elapsed=158s
+CHUNK 37/55 saved_total=27 new_this_run=0 failed=35 elapsed=164s
+CHUNK 38/55 saved_total=27 new_this_run=0 failed=36 elapsed=169s
+CHUNK 39/55 saved_total=27 new_this_run=0 failed=37 elapsed=173s
+CHUNK 40/55 saved_total=27 new_this_run=0 failed=38 elapsed=178s
+CHUNK 41/55 saved_total=27 new_this_run=0 failed=39 elapsed=183s
+CHUNK 42/55 saved_total=27 new_this_run=0 failed=40 elapsed=188s
+CHUNK 43/55 saved_total=27 new_this_run=0 failed=41 elapsed=192s
+CHUNK 44/55 saved_total=27 new_this_run=0 failed=42 elapsed=197s
+CHUNK 45/55 saved_total=27 new_this_run=0 failed=43 elapsed=201s
+CHUNK 46/55 saved_total=27 new_this_run=0 failed=44 elapsed=205s
+CHUNK 47/55 saved_total=27 new_this_run=0 failed=45 elapsed=210s
+CHUNK 48/55 saved_total=27 new_this_run=0 failed=46 elapsed=215s
+CHUNK 49/55 saved_total=27 new_this_run=0 failed=47 elapsed=218s
+CHUNK 50/55 saved_total=27 new_this_run=0 failed=48 elapsed=222s
+CHUNK 51/55 saved_total=27 new_this_run=0 failed=49 elapsed=227s
+CHUNK 52/55 saved_total=27 new_this_run=0 failed=50 elapsed=231s
+CHUNK 53/55 saved_total=27 new_this_run=0 failed=51 elapsed=234s
+CHUNK 54/55 saved_total=27 new_this_run=0 failed=52 elapsed=238s
+CHUNK 55/55 saved_total=27 new_this_run=0 failed=53 elapsed=243s
+PARTIAL: 27 questions stored, 53 chunks failed — rerun this script to resume
+FAILED: chunk 1: Could not generate valid MCQs: No valid MCQs were generated from the PDF.; All generation chunks failed: chunk 1: Error calling model 'gemini-3.5-flash' (RESOURCE_EXHAUSTED): 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan 
+FAILED: chunk 2: Could not generate valid MCQs: No valid MCQs were generated from the PDF.; All generation chunks failed: chunk 1: Error calling model 'gemini-3.5-flash' (RESOURCE_EXHAUSTED): 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan 
+FAILED: chunk 4: Could not generate valid MCQs: No valid MCQs were generated from the PDF.; All generation chunks failed: chunk 1: Error calling model 'gemini-3.5-flash' (RESOURCE_EXHAUSTED): 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan 
+FAILED: chunk 5: Could not generate valid MCQs: No valid MCQs were generated from the PDF.; All generation chunks failed: chunk 1: Error calling model 'gemini-3.5-flash' (RESOURCE_EXHAUSTED): 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan 
+FAILED: chunk 7: Could not generate valid MCQs: No valid MCQs were generated from the PDF.; All generation chunks failed: chunk 1: Error calling model 'gemini-3.5-flash' (RESOURCE_EXHAUSTED): 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan 

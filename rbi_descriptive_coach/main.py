@@ -22,9 +22,23 @@ def _load_bundled_fonts() -> None:
             QFontDatabase.addApplicationFont(str(ttf))
 
 
+def _app_icon() -> "QIcon | None":
+    """Load the application icon if a logo asset has been bundled."""
+    from PySide6.QtGui import QIcon
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "rbi_descriptive_coach"
+    for candidate in (base / "assets" / "icon.png", base / "assets" / "icon.ico",
+                      Path(__file__).resolve().parent / "assets" / "icon.png"):
+        if candidate.exists():
+            return QIcon(str(candidate))
+    return None
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    icon = _app_icon()
+    if icon is not None:
+        app.setWindowIcon(icon)
     _load_bundled_fonts()
     # Design-system typography: IBM Plex Sans, falling back to platform sans fonts.
     font = app.font()

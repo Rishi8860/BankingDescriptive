@@ -18,6 +18,10 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QVBoxLayout,
     QWidget,
+    QDialog,
+    QDialogButtonBox,
+    QComboBox,
+    QSpinBox,
 )
 
 from rbi_descriptive_coach.agents.workflows import GeminiCoachService
@@ -25,14 +29,17 @@ from rbi_descriptive_coach.config import (
     APP_NAME,
     DEFAULT_MODEL,
     DIFFICULTIES,
+    EXAM_CHOICES,
+    papers_for_exam,
     random_topic_and_type,
     task_profile,
 )
 from rbi_descriptive_coach.models import EvaluationContext, QuestionRequest
-from rbi_descriptive_coach.services.keyring_service import ApiKeyStore
+from rbi_descriptive_coach.services.keyring_service import ApiKeyStore, import_pending_installer_key
 from rbi_descriptive_coach.storage.repository import Repository
 from rbi_descriptive_coach.ui.current_affairs_page import CurrentAffairsPage
 from rbi_descriptive_coach.ui.icons import nav_icon
+from rbi_descriptive_coach.ui.study_mode import StudyModeWindow
 from rbi_descriptive_coach.ui.dashboard_page import DashboardPage
 from rbi_descriptive_coach.ui.practice_page import PracticePage
 from rbi_descriptive_coach.ui.progress_page import ProgressPage
@@ -128,6 +135,13 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._apply_stylesheet()
         self.statusBar().showMessage("Ready")
+        credit = QLabel("Created by Rishi Kumar")
+        credit.setObjectName("footerCredit")
+        credit.setStyleSheet("color: #94A3B8; padding-right: 10px; font-size: 12px;")
+        self.statusBar().addPermanentWidget(credit)
+        self._study_window = None
+        if import_pending_installer_key(self.key_store):
+            self.statusBar().showMessage("Gemini API key imported from installer", 6000)
         if not self.key_store.exists():
             self.dashboard.notice.setText("No Gemini API key is saved yet. Open Settings and add your key before generating or evaluating answers.")
 
@@ -147,6 +161,7 @@ class MainWindow(QMainWindow):
         self.nav.currentRowChanged.connect(self._nav_changed)
         self.dashboard.daily_paper_requested.connect(self.start_daily_for_paper)
         self.dashboard.custom_practice_requested.connect(lambda: self.show_page("practice"))
+        self.dashboard.study_mode_requested.connect(self.start_study_mode)
         self.dashboard.progress_requested.connect(lambda: self.show_page("progress"))
         self.dashboard.settings_requested.connect(lambda: self.show_page("settings"))
         self.practice.generation_requested.connect(self.generate_question)
@@ -581,6 +596,129 @@ class MainWindow(QMainWindow):
         self.writing.reset_submit_state()
         self.writing.load_attempt(question_id, question, attempt_id, timed)
         self.show_page("writing")
+
+    # ---- Study mode (locked fullscreen test) ----
+    def _study_strikes_today(self) -> int:
+        key = f"study_strikes:{date.today().isoformat()}"
+        try:
+            return int(self.repo.get_setting(key, "0") or "0")
+        except ValueError:
+            return 0
+
+    def _add_study_strike(self) -> int:
+        key = f"study_strikes:{date.today().isoformat()}"
+        strikes = self._study_strikes_today() + 1
+        self.repo.set_setting(key, str(strikes))
+        return strikes
+
+    def start_study_mode(self) -> None:
+        if self._study_window is not None:
+            QMessageBox.information(self, "Study mode active", "A study-mode test is already in progress.")
+            return
+        strikes = self._study_strikes_today()
+        if strikes >= 3:
+            QMessageBox.warning(
+                self,
+                "Study mode locked for today",
+                "You have already cancelled 3 study-mode tests today. Completed tests never count against you — "
+                "finish a test to keep practicing as much as you want. The limit resets tomorrow.",
+            )
+            return
+        if self._api_key() is None:
+            return
+
+        remaining = 3 - strikes
+        rules = (
+            "Study mode locks the whole screen until you submit your answer.\n\n"
+            "- If you cancel, press Escape, or leave the window for more than 10 seconds, the test is cancelled.\n"
+            f"- You can cancel at most 3 times per day (cancellations left today: {remaining}).\n"
+            "- Completed tests never count toward the limit — finish as many as you like.\n\n"
+            "Continue?"
+        )
+        if QMessageBox.question(self, "Study mode rules", rules) != QMessageBox.StandardButton.Yes:
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Study mode setup")
+        form = QVBoxLayout(dialog)
+        exam_combo = QComboBox()
+        exam_combo.addItems(EXAM_CHOICES)
+        paper_combo = QComboBox()
+        minutes_spin = QSpinBox()
+        minutes_spin.setRange(5, 120)
+        minutes_spin.setValue(30)
+        minutes_spin.setSuffix(" minutes")
+
+        def refresh_papers() -> None:
+            paper_combo.clear()
+            paper_combo.addItems(papers_for_exam(exam_combo.currentText()))
+
+        exam_combo.currentTextChanged.connect(refresh_papers)
+        refresh_papers()
+        for label, widget in (("Exam", exam_combo), ("Paper", paper_combo), ("Time limit", minutes_spin)):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            row.addWidget(widget, stretch=1)
+            form.addLayout(row)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        exam = exam_combo.currentText()
+        paper = paper_combo.currentText()
+        minutes = minutes_spin.value()
+        topic, qtype = random_topic_and_type(exam, paper)
+        marks, _, _ = task_profile(exam, paper, qtype)
+        request = QuestionRequest(
+            exam=exam,
+            paper=paper,
+            topic=topic,
+            question_type=qtype,
+            marks=marks,
+            difficulty=random.choice(DIFFICULTIES[:2]),
+            current_affairs=True,
+            strictness=self._strictness(),
+        )
+        key = self._api_key()
+        model = self._model()
+        self.statusBar().showMessage("Generating study-mode question…")
+
+        def work() -> object:
+            return GeminiCoachService(key, model).generate_question(request)
+
+        def success(question: object) -> None:
+            question_id = self.repo.save_question(question, is_daily=False, generation_date=None)
+            attempt_id = self.repo.create_attempt(question_id, "timed")
+            self._study_window = StudyModeWindow(question, attempt_id, minutes)
+            self._study_window.submitted.connect(self._study_submitted)
+            self._study_window.cancelled.connect(self._study_cancelled)
+            self._study_window.destroyed.connect(self._study_window_closed)
+            self._study_window.start()
+            self.statusBar().showMessage("Study mode active — screen locked until submission")
+
+        self._run_worker(work, success)
+
+    def _study_submitted(self, attempt_id: int, answer: str, elapsed_seconds: int) -> None:
+        self.repo.submit_attempt(attempt_id, answer, elapsed_seconds)
+        self.statusBar().showMessage("Study test completed — evaluating", 5000)
+        self.show_page("writing")
+        self.evaluate_attempt(attempt_id)
+
+    def _study_cancelled(self) -> None:
+        strikes = self._add_study_strike()
+        left = max(0, 3 - strikes)
+        QMessageBox.warning(
+            self,
+            "Test cancelled",
+            f"The study-mode test was cancelled with no score. Cancellations left today: {left}.",
+        )
+        self.statusBar().showMessage("Study-mode test cancelled", 5000)
+
+    def _study_window_closed(self) -> None:
+        self._study_window = None
 
     def evaluate_attempt(self, attempt_id: int) -> None:
         key = self._api_key()

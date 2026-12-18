@@ -34,3 +34,35 @@ class ApiKeyStore:
 
     def exists(self) -> bool:
         return bool(self.get())
+
+
+def import_pending_installer_key(store: ApiKeyStore) -> bool:
+    """Import a verified API key written by the installer into the OS credential manager.
+
+    The Inno Setup installer verifies the user's Gemini key during setup and stores it
+    in HKCU\Software\BankingDescriptiveCoach\PendingApiKey. On first launch the app
+    moves it into the OS keyring and deletes the registry value. No-op off Windows.
+    """
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+    except ImportError:
+        return False
+    value = None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\BankingDescriptiveCoach") as key:
+            value, _ = winreg.QueryValueEx(key, "PendingApiKey")
+    except (FileNotFoundError, OSError):
+        return False
+    if not value or not value.strip():
+        return False
+    store.save(value.strip())
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, r"Software\BankingDescriptiveCoach", 0, winreg.KEY_SET_VALUE
+        ) as key:
+            winreg.DeleteValue(key, "PendingApiKey")
+    except OSError:
+        pass
+    return True

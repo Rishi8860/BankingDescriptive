@@ -75,6 +75,7 @@ class DailyPaperRow(QFrame):
 class DashboardPage(QWidget):
     daily_paper_requested = Signal(str, str)
     custom_practice_requested = Signal()
+    study_mode_requested = Signal()
     progress_requested = Signal()
     settings_requested = Signal()
 
@@ -128,16 +129,20 @@ class DashboardPage(QWidget):
         apply_card_shadow(self.daily_card)
 
         self.custom_button = QPushButton("Custom practice")
+        self.study_button = QPushButton("Study mode (locked test)")
         self.progress_button = QPushButton("View progress")
         self.settings_button = QPushButton("Settings")
         self.settings_button.setObjectName("secondaryAction")
         self.custom_button.setObjectName("secondaryAction")
+        self.study_button.setObjectName("primaryAction")
         self.progress_button.setObjectName("secondaryAction")
         for button in [self.custom_button, self.progress_button, self.settings_button]:
             button.setMinimumHeight(44)
         actions = QHBoxLayout()
         actions.setSpacing(10)
         actions.addWidget(self.custom_button)
+        actions.addWidget(self.study_button)
+
         actions.addWidget(self.progress_button)
         actions.addWidget(self.settings_button)
         actions.addStretch(1)
@@ -172,6 +177,7 @@ class DashboardPage(QWidget):
         layout.addStretch(1)
 
         self.custom_button.clicked.connect(self.custom_practice_requested)
+        self.study_button.clicked.connect(self.study_mode_requested)
         self.progress_button.clicked.connect(self.progress_requested)
         self.settings_button.clicked.connect(self.settings_requested)
         self.refresh()
