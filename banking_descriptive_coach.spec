@@ -9,7 +9,7 @@ a = Analysis(
     ['run.py'],
     pathex=[],
     binaries=[],
-    datas=[('rbi_descriptive_coach/assets/fonts', 'rbi_descriptive_coach/assets/fonts')],
+    datas=[('rbi_descriptive_coach/assets', 'rbi_descriptive_coach/assets')],
     hiddenimports=[
         'keyring.backends.Windows',
         'langchain_google_genai',
