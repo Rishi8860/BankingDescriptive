@@ -56,7 +56,12 @@ jobs:
           fi
           base="${latest#v}"
           IFS='.' read -r major minor patch <<< "$base"
-          patch=$((patch + 1))
+          if git log "${latest}..HEAD" --format=%s | grep -q '\[minor\]'; then
+            minor=$((minor + 1))
+            patch=0
+          else
+            patch=$((patch + 1))
+          fi
           version="$major.$minor.$patch"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
