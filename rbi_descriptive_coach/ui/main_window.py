@@ -137,7 +137,6 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Ready")
         credit = QLabel("Created by Rishi Kumar")
         credit.setObjectName("footerCredit")
-        credit.setStyleSheet("color: #94A3B8; padding-right: 10px; font-size: 12px;")
         self.statusBar().addPermanentWidget(credit)
         self._study_window = None
         if import_pending_installer_key(self.key_store):
@@ -293,6 +292,14 @@ class MainWindow(QMainWindow):
 
             /* ---- Status bar ---- */
             QStatusBar { background: #0F172A; color: #CBD5E1; }
+            QLabel#footerCredit {
+                background: transparent;
+                color: #94A3B8;
+                font-size: 12px;
+                padding: 4px 16px 4px 8px;
+                border-left: 1px solid #1E293B;
+                margin-left: 8px;
+            }
             """
         )
 
