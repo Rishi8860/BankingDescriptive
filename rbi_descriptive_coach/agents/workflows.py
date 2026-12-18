@@ -382,6 +382,7 @@ class MCQGraphState(TypedDict, total=False):
     questions: list
     validation_errors: list[str]
     failed_chunks: list[str]
+    progress_callback: Any
     error: str | None
 
 
@@ -496,8 +497,20 @@ class CurrentAffairsMCQWorkflow:
                 except Exception:
                     # Supplemental coverage is valuable but should not discard the primary batch.
                     pass
+                callback = state.get("progress_callback")
+                if callback is not None:
+                    try:
+                        callback(index, len(chunks), len(generated))
+                    except Exception:
+                        pass
             except Exception as exc:
                 failed.append(f"chunk {index}: {exc}")
+                callback = state.get("progress_callback")
+                if callback is not None:
+                    try:
+                        callback(index, len(chunks), len(generated))
+                    except Exception:
+                        pass
         return {"questions": generated, "failed_chunks": failed}
 
     @staticmethod
@@ -545,8 +558,8 @@ class CurrentAffairsMCQWorkflow:
         workflow.add_edge("validate", END)
         return workflow.compile()
 
-    def generate(self, month_label: str, chunks: list[dict[str, object]]) -> list:
-        state = self.graph.invoke({"month_label": month_label, "chunks": chunks})
+    def generate(self, month_label: str, chunks: list[dict[str, object]], progress_callback=None) -> list:
+        state = self.graph.invoke({"month_label": month_label, "chunks": chunks, "progress_callback": progress_callback})
         errors = state.get("validation_errors", [])
         questions = state.get("questions", [])
         self.failed_chunks = list(state.get("failed_chunks", []))
@@ -569,9 +582,9 @@ class GeminiCoachService:
     def evaluate_answer(self, context: EvaluationContext) -> EvaluationResult:
         return EvaluationWorkflow(self.factory).evaluate(context)
 
-    def generate_current_affairs_mcqs(self, month_label: str, chunks: list[dict[str, object]]):
+    def generate_current_affairs_mcqs(self, month_label: str, chunks: list[dict[str, object]], progress_callback=None):
         workflow = CurrentAffairsMCQWorkflow(self.factory)
-        questions = workflow.generate(month_label, chunks)
+        questions = workflow.generate(month_label, chunks, progress_callback=progress_callback)
         return {
             "questions": questions,
             "failed_chunks": getattr(workflow, "failed_chunks", []),

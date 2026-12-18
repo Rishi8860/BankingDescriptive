@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QRadioButton,
     QSpinBox,
@@ -79,6 +80,11 @@ class CurrentAffairsPage(QWidget):
         self.upload_status.setObjectName("muted")
         self.upload_status.setWordWrap(True)
         upload_layout.addWidget(self.upload_status)
+        self.generation_progress = QProgressBar()
+        self.generation_progress.setVisible(False)
+        self.generation_progress.setMinimumHeight(14)
+        self.generation_progress.setTextVisible(True)
+        upload_layout.addWidget(self.generation_progress)
         apply_card_shadow(upload_card)
 
         # Question bank + controls card
@@ -240,8 +246,16 @@ class CurrentAffairsPage(QWidget):
             self.upload_button.start_loading("Generating MCQs")
         else:
             self.upload_button.stop_loading("Generate MCQs from PDF")
+            self.generation_progress.setVisible(False)
         if message:
             self.upload_status.setText(message)
+
+    def set_generation_progress(self, done_chunks: int, total_chunks: int, questions_so_far: int) -> None:
+        """Update the live chunk-by-chunk generation progress display."""
+        self.generation_progress.setVisible(True)
+        self.generation_progress.setMaximum(max(1, total_chunks))
+        self.generation_progress.setValue(done_chunks)
+        self.generation_progress.setFormat(f"Chunk {done_chunks}/{total_chunks} • {questions_so_far} MCQs so far")
 
     def refresh(self) -> None:
         documents = self.repo.list_ca_documents()

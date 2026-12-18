@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -341,10 +341,28 @@ class MainWindow(QMainWindow):
         )
         self.statusBar().showMessage("Generating current-affairs MCQs…")
 
+        progress_events: list[tuple[int, int, int]] = []
+
+        def progress_callback(done: int, total: int, count: int) -> None:
+            progress_events.append((done, total, count))
+
+        progress_timer = QTimer(self)
+        progress_timer.setInterval(600)
+
+        def poll_progress() -> None:
+            if progress_events:
+                done, total, count = progress_events[-1]
+                self.current_affairs.set_generation_progress(done, total, count)
+                self.statusBar().showMessage(f"Generating MCQs: chunk {done}/{total}, {count} questions so far…")
+
+        progress_timer.timeout.connect(poll_progress)
+        progress_timer.start()
+
         def work() -> dict[str, Any]:
             from rbi_descriptive_coach.services.current_affairs import extract_and_prepare
 
             extraction, chunks = extract_and_prepare(pdf_path)
+            progress_events.append((0, len(chunks), 0))
             existing = self.repo.get_ca_document_by_hash(extraction.file_hash)
             if existing and self.repo.count_mcq_questions(int(existing["id"])) > 0:
                 return {
@@ -354,7 +372,7 @@ class MainWindow(QMainWindow):
                     "question_count": self.repo.count_mcq_questions(int(existing["id"])),
                 }
             service = GeminiCoachService(key, model)
-            generation = service.generate_current_affairs_mcqs(month_label, chunks)
+            generation = service.generate_current_affairs_mcqs(month_label, chunks, progress_callback=progress_callback)
             return {
                 "duplicate": False,
                 "month_label": month_label,
@@ -368,6 +386,7 @@ class MainWindow(QMainWindow):
             }
 
         def success(payload: object) -> None:
+            progress_timer.stop()
             data = payload if isinstance(payload, dict) else {}
             if data.get("duplicate"):
                 count = int(data.get("question_count") or 0)
@@ -398,6 +417,7 @@ class MainWindow(QMainWindow):
             self.current_affairs.refresh()
 
         def failure(error: str) -> None:
+            progress_timer.stop()
             self.current_affairs.set_upload_busy(False, "MCQ generation failed. Your PDF was not imported; try again after checking the file and Gemini connection.")
             self._show_error("Current-affairs MCQ generation failed", error)
 
