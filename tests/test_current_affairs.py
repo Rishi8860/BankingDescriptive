@@ -107,3 +107,32 @@ def test_source_excerpt_alignment_tolerates_punctuation_changes():
     exact, page = aligned
     assert exact in source
     assert page == 2
+
+
+def test_incremental_save_and_resume_tracking(tmp_path):
+    repo = Repository(tmp_path / "ca-inc.db")
+    document_id = repo.create_ca_document(
+        month_label="November 2026",
+        file_name="recitals.pdf",
+        file_hash="hash-inc",
+        extracted_chars=5000,
+        page_count=110,
+    )
+    # Simulate chunk 0 completing, then interruption before chunk 1.
+    inserted = repo.save_mcqs_incremental(document_id, [sample_mcq()], chunk_index=0)
+    assert inserted == 1
+    assert repo.get_processed_chunk_indexes(document_id) == {0}
+    doc = repo.get_ca_document_by_hash("hash-inc")
+    assert doc["status"] == "generating"  # not yet complete -> resumable
+
+    # Resume: chunk 1 completes, no failures -> mark ready.
+    inserted2 = repo.save_mcqs_incremental(document_id, [sample_mcq("Who launched the mission?")], chunk_index=1)
+    assert inserted2 == 1
+    repo.set_ca_document_status(document_id, "ready")
+    assert repo.get_processed_chunk_indexes(document_id) == {0, 1}
+    assert repo.count_mcq_questions(document_id) == 2
+    assert repo.get_ca_document_by_hash("hash-inc")["status"] == "ready"
+
+    # Re-saving the same chunk's question is deduplicated by fingerprint.
+    assert repo.save_mcqs_incremental(document_id, [sample_mcq()], chunk_index=0) == 0
+    assert repo.count_mcq_questions(document_id) == 2

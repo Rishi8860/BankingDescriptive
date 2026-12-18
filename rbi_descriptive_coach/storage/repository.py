@@ -150,6 +150,7 @@ class Repository:
                 """
             )
             self._ensure_column(conn, "questions", "exam", "TEXT NOT NULL DEFAULT 'RBI Grade B'")
+            self._ensure_column(conn, "mcq_questions", "chunk_index", "INTEGER")
 
     @staticmethod
     def _ensure_column(conn: sqlite3.Connection, table: str, column: str, declaration: str) -> None:
@@ -451,6 +452,86 @@ class Repository:
                 )
                 inserted += int(result.rowcount or 0)
         return document_id, inserted
+
+
+    def create_ca_document(
+        self,
+        *,
+        month_label: str,
+        file_name: str,
+        file_hash: str,
+        extracted_chars: int,
+        page_count: int,
+    ) -> int:
+        """Create the document row up-front with status 'generating', or return the existing row's id.
+
+        Creating the row before generation allows questions to be saved incrementally
+        per chunk, so an interrupted run never loses already-generated questions.
+        """
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO ca_documents(month_label,file_name,file_hash,extracted_chars,page_count,status,created_at)
+                VALUES (?, ?, ?, ?, ?, 'generating', ?)
+                ON CONFLICT(file_hash) DO UPDATE SET
+                    month_label=excluded.month_label,
+                    file_name=excluded.file_name,
+                    extracted_chars=excluded.extracted_chars,
+                    page_count=excluded.page_count
+                """,
+                (month_label, file_name, file_hash, extracted_chars, page_count, now),
+            )
+            row = conn.execute("SELECT id FROM ca_documents WHERE file_hash=?", (file_hash,)).fetchone()
+            return int(row["id"])
+
+    def set_ca_document_status(self, document_id: int, status: str) -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE ca_documents SET status=? WHERE id=?", (status, document_id))
+
+    def save_mcqs_incremental(self, document_id: int, questions: list[MCQQuestion], chunk_index: int) -> int:
+        """Insert one chunk's questions immediately. Duplicates are skipped by fingerprint."""
+        now = utc_now()
+        inserted = 0
+        with self.connect() as conn:
+            for question in questions:
+                fingerprint = question_fingerprint(question.question)
+                result = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO mcq_questions(
+                        document_id,question_text,option_a,option_b,option_c,option_d,correct_option,
+                        explanation,source_excerpt,source_page,topic,difficulty,fingerprint,created_at,chunk_index
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        document_id,
+                        question.question,
+                        question.options[0],
+                        question.options[1],
+                        question.options[2],
+                        question.options[3],
+                        question.correct_option,
+                        question.explanation,
+                        question.source_excerpt,
+                        question.source_page,
+                        question.topic,
+                        question.difficulty,
+                        fingerprint,
+                        now,
+                        chunk_index,
+                    ),
+                )
+                inserted += int(result.rowcount or 0)
+        return inserted
+
+    def get_processed_chunk_indexes(self, document_id: int) -> set[int]:
+        """Chunk indexes that already produced at least one saved question (for resume)."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT chunk_index FROM mcq_questions WHERE document_id=? AND chunk_index IS NOT NULL",
+                (document_id,),
+            ).fetchall()
+        return {int(row["chunk_index"]) for row in rows}
 
     def list_ca_documents(self) -> list[dict[str, Any]]:
         with self.connect() as conn:

@@ -337,7 +337,7 @@ class MainWindow(QMainWindow):
         model = self._model()
         self.current_affairs.set_upload_busy(
             True,
-            "Reading the PDF and generating MCQs with Gemini. Large monthly PDFs can take several minutes; please keep the app open.",
+            "Reading the PDF and generating MCQs with Gemini. Questions are saved after every chunk, so progress is never lost even if the app closes.",
         )
         self.statusBar().showMessage("Generating current-affairs MCQs…")
 
@@ -353,7 +353,7 @@ class MainWindow(QMainWindow):
             if progress_events:
                 done, total, count = progress_events[-1]
                 self.current_affairs.set_generation_progress(done, total, count)
-                self.statusBar().showMessage(f"Generating MCQs: chunk {done}/{total}, {count} questions so far…")
+                self.statusBar().showMessage(f"Generating MCQs: chunk {done}/{total}, {count} questions saved so far…")
 
         progress_timer.timeout.connect(poll_progress)
         progress_timer.start()
@@ -362,27 +362,63 @@ class MainWindow(QMainWindow):
             from rbi_descriptive_coach.services.current_affairs import extract_and_prepare
 
             extraction, chunks = extract_and_prepare(pdf_path)
-            progress_events.append((0, len(chunks), 0))
+            total_chunks = len(chunks)
+            file_name = pdf_path.replace("\\", "/").split("/")[-1]
             existing = self.repo.get_ca_document_by_hash(extraction.file_hash)
-            if existing and self.repo.count_mcq_questions(int(existing["id"])) > 0:
+
+            if existing and existing.get("status") == "ready" and self.repo.count_mcq_questions(int(existing["id"])) > 0:
                 return {
                     "duplicate": True,
                     "document_id": int(existing["id"]),
-                    "inserted": 0,
                     "question_count": self.repo.count_mcq_questions(int(existing["id"])),
                 }
+
+            if existing:
+                # Resume an interrupted run: skip chunks that already produced questions.
+                document_id = int(existing["id"])
+                done_chunks = self.repo.get_processed_chunk_indexes(document_id)
+                resumed = bool(done_chunks)
+            else:
+                document_id = self.repo.create_ca_document(
+                    month_label=month_label,
+                    file_name=file_name,
+                    file_hash=extraction.file_hash,
+                    extracted_chars=len(extraction.full_text),
+                    page_count=extraction.page_count,
+                )
+                done_chunks = set()
+                resumed = False
+
+            progress_events.append((0, total_chunks, self.repo.count_mcq_questions(document_id)))
             service = GeminiCoachService(key, model)
-            generation = service.generate_current_affairs_mcqs(month_label, chunks, progress_callback=progress_callback)
+            failed: list[str] = []
+            inserted_total = 0
+
+            for index, chunk in enumerate(chunks):
+                if index in done_chunks:
+                    progress_callback(index + 1, total_chunks, self.repo.count_mcq_questions(document_id))
+                    continue
+                try:
+                    generation = service.generate_current_affairs_mcqs(month_label, [chunk])
+                    inserted = self.repo.save_mcqs_incremental(document_id, generation["questions"], index)
+                    inserted_total += inserted
+                except Exception as exc:
+                    failed.append(f"chunk {index + 1}: {exc}")
+                progress_callback(index + 1, total_chunks, self.repo.count_mcq_questions(document_id))
+
+            total_saved = self.repo.count_mcq_questions(document_id)
+            if total_saved == 0 and failed:
+                raise RuntimeError("No questions could be generated. First error: " + failed[0])
+            if not failed:
+                self.repo.set_ca_document_status(document_id, "ready")
             return {
                 "duplicate": False,
-                "month_label": month_label,
-                "file_name": pdf_path.replace("\\", "/").split("/")[-1],
-                "file_hash": extraction.file_hash,
-                "extracted_chars": len(extraction.full_text),
-                "page_count": extraction.page_count,
-                "questions": generation["questions"],
-                "failed_chunks": generation.get("failed_chunks", []),
-                "chunk_count": generation.get("chunk_count", len(chunks)),
+                "document_id": document_id,
+                "inserted": inserted_total,
+                "total_saved": total_saved,
+                "failed_chunks": failed,
+                "chunk_count": total_chunks,
+                "resumed": resumed,
             }
 
         def success(payload: object) -> None:
@@ -392,34 +428,35 @@ class MainWindow(QMainWindow):
                 count = int(data.get("question_count") or 0)
                 self.current_affairs.set_upload_busy(
                     False,
-                    f"This exact PDF was already processed. Reusing the existing {count} stored questions instead of making another Gemini call.",
+                    f"This exact PDF was already fully processed. Reusing the existing {count} stored questions instead of making another Gemini call.",
                 )
                 self.statusBar().showMessage("PDF already imported", 5000)
             else:
-                document_id, inserted = self.repo.save_ca_document_with_mcqs(
-                    month_label=str(data["month_label"]),
-                    file_name=str(data["file_name"]),
-                    file_hash=str(data["file_hash"]),
-                    extracted_chars=int(data["extracted_chars"]),
-                    page_count=int(data["page_count"]),
-                    questions=data["questions"],
-                )
-                total = self.repo.count_mcq_questions(document_id)
+                total = int(data.get("total_saved") or 0)
+                inserted = int(data.get("inserted") or 0)
                 failed_chunks = data.get("failed_chunks") or []
-                warning = ""
+                resumed_note = " Resumed from the previous interrupted run." if data.get("resumed") else ""
                 if failed_chunks:
-                    warning = f" Warning: {len(failed_chunks)} of {data.get('chunk_count', 0)} text chunks could not be processed, so coverage may be incomplete."
-                self.current_affairs.set_upload_busy(
-                    False,
-                    f"Import complete: {inserted} new MCQs stored ({total} total for this PDF), each with answer, explanation, source excerpt, and page." + warning,
-                )
+                    message = (
+                        f"Partial import: {total} MCQs are safely stored ({inserted} new). "
+                        f"{len(failed_chunks)} of {data.get('chunk_count', 0)} chunks failed — re-upload the same PDF anytime to continue exactly where it stopped. Nothing already generated will be repeated."
+                    )
+                else:
+                    message = (
+                        f"Import complete: {total} MCQs stored ({inserted} new this run), each with answer, explanation, source excerpt, and page."
+                    )
+                self.current_affairs.set_upload_busy(False, message + resumed_note)
                 self.statusBar().showMessage("Current-affairs MCQs generated", 5000)
             self.current_affairs.refresh()
 
         def failure(error: str) -> None:
             progress_timer.stop()
-            self.current_affairs.set_upload_busy(False, "MCQ generation failed. Your PDF was not imported; try again after checking the file and Gemini connection.")
-            self._show_error("Current-affairs MCQ generation failed", error)
+            saved = self.repo.count_mcq_questions()
+            self.current_affairs.set_upload_busy(
+                False,
+                f"Generation was interrupted, but the {saved} questions generated so far are safely stored. Re-upload the same PDF to resume exactly where it stopped.",
+            )
+            self._show_error("Current-affairs MCQ generation interrupted", error)
 
         self._run_worker(work, success, failure)
 
