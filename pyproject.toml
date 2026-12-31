@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rbi-descriptive-coach"
-version = "0.1.0"
+version = "1.0.0"
 description = "Local desktop practice coach for RBI Grade B descriptive answers powered by Gemini"
 requires-python = ">=3.11"
 dependencies = [

@@ -4,12 +4,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import sys
 
+import pytest
 from PySide6.QtWidgets import QApplication
 
 from rbi_descriptive_coach.agents.workflows import CurrentAffairsMCQWorkflow
 from rbi_descriptive_coach.models import MCQGenerationBatch, MCQQuestion
 from rbi_descriptive_coach.services.current_affairs import align_excerpt_to_source, question_fingerprint
 from rbi_descriptive_coach.services.gemini import GeminiClientFactory
+from rbi_descriptive_coach.services import pdf_text
 from rbi_descriptive_coach.storage.repository import Repository
 from rbi_descriptive_coach.ui.current_affairs_page import CurrentAffairsPage
 
@@ -107,6 +109,20 @@ def test_source_excerpt_alignment_tolerates_punctuation_changes():
     exact, page = aligned
     assert exact in source
     assert page == 2
+
+
+def test_pdf_stream_error_explains_how_to_recover(tmp_path, monkeypatch):
+    pdf_path = tmp_path / "damaged.pdf"
+    pdf_path.write_bytes(b"%PDF-1.7")
+
+    def raise_stream_error(*_args, **_kwargs):
+        raise pdf_text.PdfStreamError("Stream has ended unexpectedly")
+
+    monkeypatch.setattr(pdf_text, "PdfReader", raise_stream_error)
+
+    with pytest.raises(ValueError, match="damaged or incomplete data stream") as error:
+        pdf_text.extract_pdf_text(pdf_path)
+    assert "save/export a fresh copy" in str(error.value)
 
 
 def test_incremental_save_and_resume_tracking(tmp_path):

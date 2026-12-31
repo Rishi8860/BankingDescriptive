@@ -3,7 +3,7 @@
 
 #define MyAppName "RBI & Banking Descriptive Coach"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "1.0.0"
 #endif
 #define MyAppPublisher "Rishi8860"
 #define MyAppURL "https://github.com/Rishi8860/BankingDescriptive"

@@ -90,7 +90,7 @@ Every push to `main` triggers the GitHub Actions pipeline (`.github/workflows/re
 2. **Build** — PyInstaller bundles the app, Inno Setup compiles the installer.
 3. **Release** — the patch version is auto-incremented from the latest `v*` git tag, a new tag is created, and the installer is attached to a new GitHub Release marked as latest.
 
-To release a minor/major bump instead of a patch, push a tag manually first (e.g. `git tag v0.2.0 && git push --tags`) — the pipeline increments from the highest existing tag.
+To set a new minor/major release baseline, push its tag manually first (e.g. `git tag v1.0.0 && git push --tags`) — the next push to `main` increments from the highest existing tag.
 
 ## Setup
 

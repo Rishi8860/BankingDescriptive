@@ -512,12 +512,11 @@ class MainWindow(QMainWindow):
 
         def failure(error: str) -> None:
             progress_timer.stop()
-            saved = self.repo.count_mcq_questions()
             self.current_affairs.set_upload_busy(
                 False,
-                f"Generation was interrupted, but the {saved} questions generated so far are safely stored. Re-upload the same PDF to resume exactly where it stopped.",
+                "PDF processing failed. Review the error details. If MCQ generation had started, saved questions remain available and re-uploading the same PDF can resume.",
             )
-            self._show_error("Current-affairs MCQ generation interrupted", error)
+            self._show_error("Current-affairs PDF processing failed", error)
 
         self._run_worker(work, success, failure)
 

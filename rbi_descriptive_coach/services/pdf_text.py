@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 
 from pypdf import PdfReader
+from pypdf.errors import PdfStreamError
 
 
 @dataclass
@@ -32,13 +34,22 @@ def normalize_ws(text: str) -> str:
 def extract_pdf_text(path: str | Path) -> PdfExtraction:
     pdf_path = Path(path)
     data = pdf_path.read_bytes()
-    reader = PdfReader(str(pdf_path))
+    try:
+        reader = PdfReader(BytesIO(data), strict=False)
+    except PdfStreamError as exc:
+        raise ValueError(
+            "This PDF contains a damaged or incomplete data stream. "
+            "Re-download it or open it in a PDF reader and save/export a fresh copy, then try again."
+        ) from exc
     pages: list[PdfPageText] = []
     for index, page in enumerate(reader.pages, start=1):
         try:
             text = page.extract_text() or ""
-        except Exception:
-            text = ""
+        except PdfStreamError as exc:
+            raise ValueError(
+                f"Could not read the data stream on PDF page {index}. "
+                "The file may be damaged; save/export a fresh copy and try again."
+            ) from exc
         text = normalize_ws(text)
         if text:
             pages.append(PdfPageText(page_number=index, text=text))
